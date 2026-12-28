@@ -1,6 +1,19 @@
 # CHANGELOG
 
 
+## v2.2.0 (2026-12-28)
+
+### Bug Fixes
+
+- Restore server startup on Python 3.14 ([#20](https://github.com/GenessyX/p-cast/pull/20),
+  [`5e3ff64`](https://github.com/GenessyX/p-cast/commit/5e3ff64df00d6c28c35a0c4c2a6e48353a03ebc6))
+
+### Features
+
+- Add a small test-suite
+  ([`754b7ec`](https://github.com/GenessyX/p-cast/commit/754b7ec98cfb77b3ea662fd3890bc22361c3a4f6))
+
+
 ## v2.1.1 (2026-11-14)
 
 ### Bug Fixes
