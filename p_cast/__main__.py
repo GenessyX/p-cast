@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from granian.constants import Interfaces, Loops
+from granian.constants import Interfaces
 from granian.log import LogLevels
 from granian.server import Server
 
@@ -144,7 +144,6 @@ def main() -> None:
         address="0.0.0.0",  # noqa: S104
         port=args.port,
         interface=Interfaces.ASGI,
-        loop=Loops.uvloop,
         log_level=_GRANIAN_LOG_LEVELS.get(args.log_level, LogLevels.info),
     )
     server.serve()
