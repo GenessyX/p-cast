@@ -218,12 +218,11 @@ server or encoder. Linux still needs `libpulse0` to import the PulseAudio bindin
 CI runs the same suite with locked dependencies and with the latest runtime
 dependencies allowed by the project's version bounds on Python 3.13 and 3.14.
 
-After linting and all tests pass on `main`, semantic-release uses commit messages
-and Git tags to determine the next version. It tags the tested commit and writes
-the release version into the packages during the build. The version in the source
-checkout and `CHANGELOG.md` are not updated automatically. See
-[GitHub Releases](https://github.com/GenessyX/p-cast/releases) for published
-versions and release notes.
+After CI passes on `main`, semantic-release prepares a release commit with the
+new version, lockfile and changelog. GitHub Actions runs CI on that commit on a
+temporary branch to satisfy branch protection. If the checks pass and `main`
+has not advanced, the workflow pushes the commit and tag together, creates the
+GitHub release and submits the packages for approval in the `pypi` environment.
 
 ## License
 
