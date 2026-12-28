@@ -1,6 +1,70 @@
 # CHANGELOG
 
 
+## v2.3.0 (2026-12-28)
+
+### Bug Fixes
+
+- Keep deferred deactivation from being cancelled mid-teardown
+  ([`4acd5f6`](https://github.com/GenessyX/p-cast/commit/4acd5f6c0939b7efcd7d16a1b347f50cd2d3ce17))
+
+Audio coming back while the deferred deactivation was tearing the stream down cancelled the task
+  halfway: FFmpeg stopped, the stream stayed marked active and the sink was never activated again
+  (no sound, widget green). Clear the task and the active sink before the teardown, so new audio
+  waits for it and activates the sink again.
+
+Also copy the controllers before iterating in refresh_sink_indices: a device added while get_sink()
+  awaits raised 'dictionary changed size during iteration'.
+
+- Keep retrying devices whose connection was lost
+  ([`69f07ed`](https://github.com/GenessyX/p-cast/commit/69f07ed55a320f5b378e277b172b4308ceb37a04))
+
+A Chromecast that drops off for a moment (Wi-Fi hiccup, the PC resuming from suspend) is marked
+  unavailable and only came back on a later mDNS update. mDNS does not re-announce a device whose
+  record did not change, so it could stay missing for over an hour. Re-run the add/update health
+  check after 5, 10, 20, 30 s and then every 60 s until it is back.
+
+- Preserve fresh sink mappings and clean up recovery and status tasks
+  ([`bc29ff8`](https://github.com/GenessyX/p-cast/commit/bc29ff8555ccd8eb72539346415155d411c8bf28))
+
+Exercise reconnection, deferred teardown, discovery, status snapshots, live events and buffering
+  with simulated devices. Document access to the status API.
+
+- Treat IPv4-mapped IPv6 addresses as the same host
+  ([`d96d7c4`](https://github.com/GenessyX/p-cast/commit/d96d7c4a7d89b83b09f67f270baff774bd445f62))
+
+zeroconf can report a device's IPv4 address as an IPv4-mapped IPv6 address (::ffff:a0a:32b7 for
+  10.10.50.183) and switch back later. This was detected as an address change and restarted the
+  active stream. Normalize both addresses before comparing them.
+
+- **status**: Ignore short BUFFERING reports
+  ([`e8c73c9`](https://github.com/GenessyX/p-cast/commit/e8c73c9fde85642296ca43a98c43be3a78bd5758))
+
+A Chromecast playing at the live edge reports BUFFERING for a fraction of a second between segments
+  while the audio keeps playing (its media time advances in real time). The status showed it as a
+  buffering phase and logged an event every few seconds. Show the buffering phase and log the event
+  only when BUFFERING lasts more than 2 s; the countdown is the time left before the watchdog
+  restarts the stream.
+
+Log the watchdog timer start and cancel at debug level.
+
+### Features
+
+- Add /status and /events status API for UIs
+  ([`029a744`](https://github.com/GenessyX/p-cast/commit/029a74410c5cc09c24f19f9f901bba51b62e855d))
+
+Track per-device phases (connecting, encoder, subscribing, quitting_app, loading, playing,
+  buffering, restarting, lingering, checking, unavailable) with start time and timer deadline, the
+  app that plays into the active sink, HLS fetch times and an event log. Serve a JSON snapshot on
+  /status and push changes over the /events WebSocket.
+
+- Integrate Chromecast status and recovery from #14 through #17
+  ([`2b1e5c5`](https://github.com/GenessyX/p-cast/commit/2b1e5c560dd20addfe73870c6a0293654e712a47))
+
+- **status**: Add structured args to events
+  ([`bd77631`](https://github.com/GenessyX/p-cast/commit/bd77631a3d8a9a3a755f40b115133112e95aa29e))
+
+
 ## v2.2.0 (2026-12-28)
 
 ### Bug Fixes
