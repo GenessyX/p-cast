@@ -16,8 +16,9 @@ import pulsectl_asyncio
 import pytest
 from pychromecast.controllers.media import MediaController
 
-from p_cast import app, tasks
+from p_cast import app, device, tasks
 from p_cast.cast import CastDiscovery
+from p_cast.status import StatusTracker
 from tests.helpers import Encoder, Runtime
 
 
@@ -31,6 +32,9 @@ async def until(predicate: Callable[[], bool]) -> None:
 def runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Runtime:  # noqa: C901, PLR0915
     pulse_type = pulsectl_asyncio.PulseAsync
     state = Runtime()
+    tracker = StatusTracker()
+    monkeypatch.setattr(app, "tracker", tracker)
+    monkeypatch.setattr(device, "tracker", tracker)
 
     def pulse_factory(name: str) -> Mock:  # noqa: C901
         pulse = Mock(spec=pulse_type)
@@ -138,7 +142,7 @@ def runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Runtime:  # noqa
 
     async def select(sink_name: str) -> None:
         sink = state.sinks[sink_name]
-        state.inputs[:] = [SimpleNamespace(index=42, sink=sink.index)]
+        state.inputs[:] = [SimpleNamespace(index=42, sink=sink.index, proplist={"application.name": "Test Player"})]
         await state.app.state.monitor._handle_sink_input_update(42)
 
     async def update(device_id: UUID) -> None:

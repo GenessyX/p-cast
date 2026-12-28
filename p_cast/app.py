@@ -763,7 +763,7 @@ async def lifespan(  # noqa: C901, PLR0915
     def schedule_reconnect(controller: SinkController, reason: str) -> None:
         """Keep checking a device that became unreachable until it is back."""
         task = _reconnect_tasks.get(controller.device_id)
-        if task is None or task.done():
+        if not _shutting_down and (task is None or task.done()):
             _reconnect_tasks[controller.device_id] = spawn(reconnect(controller, reason))
 
     async def reconnect(controller: SinkController, reason: str) -> None:
@@ -801,11 +801,18 @@ async def lifespan(  # noqa: C901, PLR0915
 
     _shutting_down = False
 
+    async def stop_reconnects() -> None:
+        nonlocal _shutting_down
+        _shutting_down = True
+        for task in _reconnect_tasks.values():
+            task.cancel()
+        await asyncio.gather(*_reconnect_tasks.values(), return_exceptions=True)
+
     async def _sigterm_handler() -> None:
-        nonlocal active_stream, _shutting_down
+        nonlocal active_stream
         if _shutting_down:
             return
-        _shutting_down = True
+        await stop_reconnects()
         logger.info("SIGTERM received, running cleanup")
         # Claim active_stream so the post-yield path skips it if both paths run.
         _stream, active_stream = active_stream, None
@@ -834,6 +841,7 @@ async def lifespan(  # noqa: C901, PLR0915
     _sd_notify("READY=1")
     yield
 
+    await stop_reconnects()
     if active_stream is not None:
         await active_stream.teardown()
     await monitor.stop()
@@ -919,6 +927,8 @@ async def status_events(websocket: WebSocket) -> None:
     finally:
         sender.cancel()
         tracker.unsubscribe(queue)
+        with contextlib.suppress(asyncio.CancelledError):
+            await sender
 
 
 def create_app() -> Starlette:

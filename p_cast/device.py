@@ -15,7 +15,7 @@ from pychromecast.controllers.receiver import CastStatus, CastStatusListener
 from p_cast.config import DEFAULT_SINK_GAIN
 from p_cast.exceptions import SinkError
 from p_cast.status import status as tracker
-from p_cast.tasks import spawn_threadsafe
+from p_cast.tasks import spawn, spawn_threadsafe
 
 logger = logging.getLogger(__name__)
 
@@ -324,6 +324,7 @@ class SinkInputMonitor:
         self._on_deactivate = on_deactivate
         self._active_sink: str | None = None
         self._active_sink_inputs: set[int] = set()
+        self._refresh_generation = 0
         self._sink_indices: dict[int, str] = {}
         self._our_sink_indices: set[int] = set()
         self._deactivation_task: asyncio.Task[None] | None = None
@@ -364,6 +365,8 @@ class SinkInputMonitor:
 
     async def refresh_sink_indices(self) -> None:
         """Re-query all controllers to rebuild the sink index mapping."""
+        self._refresh_generation += 1
+        generation = self._refresh_generation
         mapping: dict[int, str] = {}
         # Copy: devices can be added or removed while get_sink() awaits.
         for sink_name, controller in list(self._controllers.items()):
@@ -376,6 +379,9 @@ class SinkInputMonitor:
                 pass  # available=True but init() not yet complete; next refresh will pick it up
             except Exception:
                 logger.warning("Failed to get sink for %s", sink_name, exc_info=True)
+        # A newer refresh can finish while this one awaits get_sink().
+        if generation != self._refresh_generation:
+            return
         self._sink_indices = mapping
         self._our_sink_indices = set(mapping.keys())
 
@@ -480,12 +486,10 @@ class SinkInputMonitor:
         if not self._active_sink_inputs and self._active_sink is not None:
             logger.info("Last sink-input removed, deferring deactivation: %s", self._active_sink)
             self._cancel_deferred_deactivation()
-            self._deactivation_task = asyncio.create_task(
-                self._deferred_deactivate(self._active_sink),
-            )
+            self._deactivation_task = spawn(self._deferred_deactivate(self._active_sink, _DEACTIVATION_GRACE))
             tracker.set_phase(self._active_sink, "lingering", timeout=_DEACTIVATION_GRACE, reason="no audio")
 
-    async def _deferred_deactivate(self, sink_name: str, delay_s: float = _DEACTIVATION_GRACE) -> None:
+    async def _deferred_deactivate(self, sink_name: str, delay_s: float) -> None:
         """Wait briefly before deactivating to handle song transitions / avoid excessive reconnects."""
         try:
             await asyncio.sleep(delay_s)
