@@ -216,9 +216,14 @@ uv run --no-sync pytest
 The tests mock Chromecast, PulseAudio and FFmpeg I/O; they need no devices, audio
 server or encoder. Linux still needs `libpulse0` to import the PulseAudio bindings.
 CI runs the same suite with locked dependencies and with the latest runtime
-dependencies allowed by the project's version bounds. Both test jobs and linting
-must pass before an automatic release. To require them before merging, select
-**Linting**, **Tests (locked)** and **Tests (latest)** in the branch rules.
+dependencies allowed by the project's version bounds on Python 3.13 and 3.14.
+
+After linting and all tests pass on `main`, semantic-release uses commit messages
+and Git tags to determine the next version. It tags the tested commit and writes
+the release version into the packages during the build. The version in the source
+checkout and `CHANGELOG.md` are not updated automatically. See
+[GitHub Releases](https://github.com/GenessyX/p-cast/releases) for published
+versions and release notes.
 
 ## License
 

@@ -96,7 +96,8 @@ jobs:
         if: steps.latest.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: uv run --no-sync semantic-release version
+        # Tag the tested commit. A generated release commit would lack main's required checks.
+        run: uv run --no-sync semantic-release version --no-commit --tag --no-changelog
       - name: Upload packages to GitHub release
         if: steps.version.outputs.released == 'true'
         env:
