@@ -1,13 +1,18 @@
 import asyncio
 import platform
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import UUID
 
+import pulsectl
 import pytest
 from pychromecast.config import APP_BACKDROP, APP_MEDIA_RECEIVER
 from pychromecast.controllers.media import STREAM_TYPE_LIVE
+from pychromecast.socket_client import CONNECTION_STATUS_LOST
 from starlette.routing import Mount
 
+from p_cast import app, device
 from tests.helpers import Runtime
 
 
@@ -160,3 +165,85 @@ async def test_normal_teardown_cleans_resources_without_restarting(runtime: Runt
         assert "/stream" not in [r.path for r in runtime.app.routes if isinstance(r, Mount)]
         assert not directory.exists()
         controller.cast.media_controller.stop.assert_called_once_with(timeout=1.0)
+
+
+@pytest.mark.parametrize("failure", ["disconnect", "activation", "health_check"])
+async def test_sink_recovers_without_mdns_update(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    monkeypatch.setattr(app, "_RECONNECT_DELAYS", (0,))
+    probe = AsyncMock(side_effect=[False, True])
+    monkeypatch.setattr(app, "_tcp_probe", probe)
+    device_id = UUID(int=1)
+    async with runtime.start():
+        original = runtime.sinks["a_cast"]
+        if failure == "disconnect":
+            await runtime.select("a_cast")
+            cast = runtime.app.state.active_controller.cast
+            listener = cast.register_connection_listener.call_args.args[0]
+            listener.new_connection_status(SimpleNamespace(status=CONNECTION_STATUS_LOST))
+        else:
+
+            def unreachable() -> None:
+                runtime.casts[-1].status = None
+                del runtime.waits[device_id]
+
+            runtime.waits[device_id] = unreachable
+            if failure == "activation":
+                await runtime.select("a_cast")
+            else:
+                await runtime.update(device_id)
+
+        await runtime.until(lambda: "a_cast" in runtime.sinks and runtime.sinks["a_cast"] is not original)
+        assert probe.await_count == 2
+        await runtime.select("a_cast")
+        assert runtime.app.state.active_controller.sink_name == "a_cast"
+
+
+async def test_audio_returning_during_teardown_restarts_playback(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(device, "_DEACTIVATION_GRACE", 0)
+    stopping = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_stop(**_kwargs: object) -> None:
+        stopping.set()
+        await release.wait()
+
+    async with runtime.start():
+        await runtime.select("a_cast")
+        old_cast = runtime.app.state.active_controller.cast
+        old_cast.media_controller.stop.side_effect = slow_stop
+        source = runtime.inputs.pop()
+        runtime.pulses["p-cast-monitor"].events.put_nowait(
+            SimpleNamespace(index=source.index, t=pulsectl.PulseEventTypeEnum.remove),
+        )
+        await asyncio.wait_for(stopping.wait(), timeout=5)
+        # Deliver new audio before the pending stop can finish.
+        asyncio.get_running_loop().call_soon(release.set)
+        await runtime.select("a_cast")
+        assert runtime.encoders[0].exited.is_set()
+        assert len(runtime.encoders) == 2
+        new_cast = runtime.app.state.active_controller.cast
+        assert new_cast is not old_cast
+        await runtime.until(lambda: new_cast.media_controller.play_media.called)
+
+
+async def test_device_added_during_sink_refresh_remains_selectable(runtime: Runtime) -> None:
+    device_id = UUID(int=2)
+    address = runtime.addresses.pop(device_id)
+    async with runtime.start():
+        pulse = runtime.pulses["p-cast-a_cast"]
+        lookup = pulse.get_sink_by_name.side_effect
+
+        async def discover_during_lookup(name: str) -> SimpleNamespace:
+            pulse.get_sink_by_name.side_effect = lookup
+            runtime.addresses[device_id] = address
+            await runtime.update(device_id)
+            return runtime.sinks[name]
+
+        pulse.get_sink_by_name.side_effect = discover_during_lookup
+        await runtime.app.state.monitor.refresh_sink_indices()
+        await runtime.select("b_cast")
+        assert runtime.app.state.active_controller.sink_name == "b_cast"

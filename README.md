@@ -53,6 +53,20 @@ Note: Ensure that the chosen port (3000 by default) is open for incoming connect
 * **Volume follow** – changes between the PipeWire sink volume Chromecast volume are synced.
 * **Tiny footprint** – single Python process + FFmpeg child; no browser or GUI required.
 
+## Playback status
+
+On the streaming port (default `3000`), `GET /status` returns JSON with device phases,
+the current audio source, stream request times and the last 50 events.
+
+Connect to `ws://localhost:3000/events` for live updates. The first `status` message
+includes the event history. Later `status` messages omit the history and arrive
+when state changes or every five seconds. Each new `event` message includes a
+code, arguments and a human-readable description.
+
+The server listens on all IPv4 interfaces. Anyone who can reach the port can read
+device names, playback activity, source application names and the local IP address
+without signing in. Restrict access to trusted devices.
+
 ## Command line arguments:
 
     options:
